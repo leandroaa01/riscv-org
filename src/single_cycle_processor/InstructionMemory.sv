@@ -16,10 +16,15 @@ module InstructionMemory
 );
 
     logic [31:0]instruction [63:0];
+    string program_file;
 
+    // +IMEM=<arquivo> escolhe o programa sem recompilar; sem o argumento,
+    // carrega o programa padrao abaixo.
     initial
     begin
-        $readmemh("neural_alu_test.txt",instruction); // use the right txt file for testing
+        if (!$value$plusargs("IMEM=%s", program_file))
+            program_file = "neural_alu_test.txt";
+        $readmemh(program_file, instruction);
     end
 
     always_comb

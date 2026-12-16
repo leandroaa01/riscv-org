@@ -63,6 +63,9 @@ Exemplo: `acc_load x1,x2`, `acc_load x3,x4`, `acc_exec x5` calcula com `(x1,x2)`
 - `tb/top.sv`: testbench que confere os resultados sozinho
 - `*_test.txt`, `L_S_type.txt`: programas de teste em hexadecimal
 - `neural_test.txt`: teste integrado de `acc_load`/`acc_exec` e ReLU
+- `neural_*_test.txt`: testes integrados ampliados do acelerador (bordas, truncamento, protocolo, hardware × software)
+- `tb/neural_accelerator_tb.sv`: testbench isolado do acelerador
+- `scripts/neural_tests.py`: montador e modelo de referência que geram e conferem os testes neurais
 - `expected/`: resultados esperados de cada teste
 - `Data_Memory_Load.txt`: conteúdo inicial da memória de dados
 - `docs/`: enunciado, documentação das instruções e imagens
@@ -108,8 +111,27 @@ O testbench lê `expected/<teste>_expected.txt` e executa o programa até o stor
 | `mac_test3` | Soma, MAC em `x4` (`12 + 5 * 7 = 47`), subtração (`47 - 2 = 45`) e novo MAC (`45 + 7 * 2 = 59`); grava `59` na memória | 8 |
 | `neural_test` | Acelerador integrado: `5*3 + 4*(-2) = 7` e `-5*4 + 2*(-3) = -26`, retificado para `0`; grava ambos os resultados | 16 |
 | `neural_alu_test` | 4 vetores neurais (positivo, negativo, zero e positivo), com ADD, SUB, MUL e soma com zero intercalados; grava os resultados na memória | 48 |
+| `neural_edge_test` | Limites de 8 bits: `127*127 + 127*127 = 32258`, `(-128)^2 + (-128)^2 = 32768` (passa de 16 bits), `-128*127 + 127*(-128)` retificado, soma exatamente zero, menor positivo e parcelas de sinais opostos | 37 |
+| `neural_trunc_test` | Só os 8 bits baixos dos registradores chegam ao acelerador: `128 -> -128`, `383 -> 127`, `261 -> 5`, `200 -> -56`, `2047 -> -1`, `-2048 -> 0`, `255 -> -1` | 34 |
+| `neural_protocol_test` | Estado interno: `acc_exec` logo após o reset, carga única, alternância e volta ao primeiro par, `acc_exec` repetido, `acc_exec x0` e `funct3` não usados do custom-0 | 33 |
+| `neural_sw_hw_test` | O mesmo neurônio em hardware (`acc_load`/`acc_exec`) e em software (`mul`, `mac`, `max`): diferença zero dentro de 8 bits e diferença de 512 com operando fora do intervalo | 38 |
 | `sign_test` | Negativo, zero, positivo, `0x80000000`, `0x7FFFFFFF`, `0x40000000`, `rs1 = x0` e `rd = rs1` | 17 |
 | `R_type` | Instruções R do RV32I base (`add`, `sub`, `sll`, `slt`, `sltu`, `xor`, `srl`, `sra`, `or`, `and`), programa enviado pela professora | 12 |
+
+Cada teste neural roda com o programa e o arquivo esperado correspondentes, por exemplo:
+
+```text
+vsim -c work.top +TEST=neural_edge_test +IMEM=neural_edge_test.txt -do "run -all; quit -f"
+```
+
+Os programas `neural_edge_test`, `neural_trunc_test`, `neural_protocol_test` e `neural_sw_hw_test` e seus arquivos esperados são gerados por `scripts/neural_tests.py`, que contém um montador mínimo e um modelo de referência no nível da ISA. `python3 scripts/neural_tests.py check` executa o modelo sobre os seis programas neurais e confere cada `expected/*_expected.txt`; `generate` reescreve os quatro programas novos.
+
+O acelerador também tem um testbench isolado, `tb/neural_accelerator_tb.sv`, sem o núcleo RISC-V. Ele verifica o estado após o reset, 12 vetores dirigidos, a alternância de pares, a retenção com `load_enable = 0`, uma varredura exaustiva do primeiro par (65 536 combinações) com o segundo par fixo em três valores, 20 000 vetores aleatórios e um reset assíncrono no meio de uma sequência:
+
+```text
+vlog -work work -sv src/single_cycle_processor/risc_v_32_i_pkg.sv src/single_cycle_processor/NeuralAccelerator.sv tb/neural_accelerator_tb.sv
+vsim -c work.neural_accelerator_tb -do "run -all; quit -f"
+```
 
 O `R_type` não termina com um store, então precisa rodar no modo de contagem de instruções. No modo padrão, o testbench espera um store que nunca acontece e termina com `timeout`:
 
